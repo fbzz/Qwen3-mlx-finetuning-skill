@@ -1,6 +1,6 @@
-# Qwen3 MLX Fine-Tuning Skill
+# MLX-LM Fine-Tuning Skill (Apple Silicon)
 
-An LLM skill for making **good, disciplined decisions** when fine-tuning Qwen3 (or similar instruct models) with **MLX-LM**. This skill focuses on data quality, evaluation correctness, and the right tuning order, instead of random hyperparameter tweaks.
+An LLM skill for making **disciplined, versioned decisions** when fine-tuning with **MLX-LM** on Apple Silicon. It emphasizes documented behavior, cautious heuristics, and reproducible evaluation instead of unverified hyperparameter advice.
 
 The repository mirrors the structure of the XGBoost skill and is meant to be dropped into any LLM skill system.
 
@@ -11,7 +11,7 @@ Use this repository when you want an LLM to help with:
 - deciding if fine-tuning is worth it;
 - diagnosing underperformance (data, format, or evaluation issues);
 - planning a small, effective tuning sequence;
-- avoiding common MLX fine-tuning mistakes;
+- avoiding common MLX-LM fine-tuning mistakes;
 - improving output format fidelity (JSON/schema tasks);
 - choosing LoRA scope and training duration.
 
@@ -19,16 +19,16 @@ Use this repository when you want an LLM to help with:
 
 ```
 .
-├── SKILL.md      # The main MLX fine-tuning skill file
+├── SKILL.md      # The main MLX-LM fine-tuning skill file
 └── README.md     # Repository explanation and usage guide
 ```
 
 ## How to use
 
-Place `SKILL.md` into your skill system and invoke it when you want help with MLX fine-tuning. Typical prompt:
+Place `SKILL.md` into your skill system and invoke it when you want help with MLX-LM fine-tuning. Typical prompt:
 
 ```
-Use the MLX Fine-Tuning Skill.
+Use the MLX-LM Fine-Tuning Skill.
 
 Context:
 - Task: JSON extraction
@@ -63,4 +63,4 @@ When used correctly, the LLM should:
 
 ## Why MLX specifically
 
-MLX-LM runs efficiently on Apple Silicon and supports LoRA/QLoRA workflows with low overhead. This skill treats MLX as a practical, resource-aware fine-tuning stack and focuses on stable defaults that work well for 7B to 8B instruct models.
+MLX-LM runs efficiently on Apple Silicon and supports LoRA/QLoRA workflows. This skill treats MLX-LM as a practical, resource-aware fine-tuning stack and focuses on documented behaviors, with heuristics clearly labeled.

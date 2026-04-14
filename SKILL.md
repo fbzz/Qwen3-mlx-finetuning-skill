@@ -1,172 +1,243 @@
-# MLX Fine-Tuning Skill (LLM-Agnostic)
+# MLX-LM Fine-Tuning Skill (Apple Silicon, Versioned)
 
-This skill helps you make good decisions when fine-tuning with MLX-LM. It is LLM-agnostic and uses concrete, reusable examples.
+## Purpose
+Provide a precise, versioned guide for MLX-LM LoRA fine-tuning on Apple Silicon without overstating what is validated.
 
-## 0. First Questions (Answer Before You Tune)
+## Scope and Non-Scope
 
-Provide short answers to these:
+**Scope**
+- MLX-LM LoRA/QLoRA fine-tuning on Apple Silicon.
+- MLX-LM JSONL dataset formats (`chat`, `tools`, `completions`, `text`).
+- Evaluation and failure analysis for structured outputs.
 
-- What is the task? (classification, extraction, style transfer, summarization, chat assistant)
-- What output format is required? (free text, strict JSON, schema)
-- What is the domain? (finance, legal, health, support, etc.)
-- What is the minimum acceptable quality? (accuracy, recall, format-valid rate)
-- How much data do you have? (number of examples, average length)
-- What hardware and time budget do you have? (Mac RAM, training hours)
+**Non-scope**
+- Full-model fine-tuning beyond LoRA.
+- Non-MLX training stacks (CUDA, TPU).
+- RLHF, DPO, or reward modeling.
 
-These answers determine whether you should tune, how much data you need, and how to evaluate.
+## Tested Environment
 
-## 1. When to Fine-Tune (And When Not To)
+**Documented (required for publish):**
+- **macOS:** <version>
+- **Chip:** <Apple Silicon model>
+- **RAM:** <GB>
+- **Python:** <version>
+- **mlx:** <version>
+- **mlx-lm:** <version>
+- **Model(s) validated:** <HF repo + revision>
 
-- Fine-tune if you need domain-specific behavior, strict output formats, or improved calibration on your task.
-- Do not fine-tune if prompt engineering already meets your quality goals or you lack high-quality labeled data.
+If you cannot provide these, treat all recommendations as **heuristic**.
 
-## 2. What Fine-Tuning Changes in a Transformer
+## When This Skill Is Appropriate
 
-- **Attention heads** learn what tokens to focus on (e.g., claim details, contradictions, and constraints).
-- **MLP layers** transform those signals into task-specific reasoning and output behavior.
-- **LoRA adapters** shift these behaviors without overwriting base knowledge, so you can keep general language capability.
+**Documented behavior**
+- MLX-LM supports LoRA/QLoRA for specific model families. See the MLX-LM LoRA docs for the current list.
 
-## 3. Data First: The Real Performance Lever
+**Heuristic guidance**
+- Use this skill if prompt engineering alone cannot achieve your quality or formatting targets.
 
-Use this checklist before touching hyperparameters:
+## Model Paths
 
-- **Role structure:** Use MLX-LM chat format with `system`, `user`, `assistant` roles.
-- **Instruction clarity:** The assistant output must match exactly what you want (JSON schema, labels, tone).
-- **Diversity:** Cover edge cases and varied phrasing. Otherwise the model becomes brittle.
-- **Length balance:** Include long and short responses if you want both at inference.
-- **Label noise:** Spot-check samples. One bad pattern can poison behavior.
+**Dense Qwen-family**
+- **Documented:** Qwen2 is listed as supported for LoRA in MLX-LM. Qwen3 is not listed in the MLX-LM LoRA docs.
+- **Heuristic:** Treat Qwen3 LoRA as experimental unless your pinned MLX-LM release explicitly lists Qwen3.
 
-Example structure:
+**MoE / larger Qwen-family**
+- **Caveat:** MoE targeting can differ by architecture and is not documented for Qwen3 in MLX-LM. Do not assume module lists transfer from dense models.
 
-- Consistent system message specifies JSON-only output with fields.
-- User message includes structured input details.
-- Assistant message is valid JSON with required fields.
+## Data Formatting Rules
 
-## 4. MLX-LM Chat Format (Minimal Example)
+**Documented behavior** (MLX-LM LoRA docs)
+- Datasets are JSONL. One JSON object per line.
+- Supported formats: `chat`, `tools`, `completions`, `text`.
+- `train.jsonl` is required for `--train`. `valid.jsonl` is optional. `test.jsonl` is required for `--test`.
+
+### chat
 
 ```json
-{
-  "messages": [
-    {
-      "role": "system",
-      "content": "You are an analyst. Return valid JSON only..."
-    },
-    {
-      "role": "user",
-      "content": "Input: ..."
-    },
-    {
-      "role": "assistant",
-      "content": "{\"label\": \"true\", \"confidence\": 0.95, \"rationale\": \"...\"}"
-    }
-  ]
-}
+{"messages":[{"role":"system","content":"You are a helpful assistant."},{"role":"user","content":"Hello."},{"role":"assistant","content":"How can I help?"}]}
 ```
 
-## 5. MLX-LM LoRA Defaults (Start Here)
+### tools
 
-Good defaults for MLX on Apple Silicon:
+```json
+{"messages":[{"role":"user","content":"What is the weather in San Francisco?"},{"role":"assistant","tool_calls":[{"id":"call_id","type":"function","function":{"name":"get_current_weather","arguments":"{\"location\": \"San Francisco, USA\", \"format\": \"celsius\"}"}}]}],"tools":[{"type":"function","function":{"name":"get_current_weather","description":"Get the current weather","parameters":{"type":"object","properties":{"location":{"type":"string","description":"The city and country, eg. San Francisco, USA"},"format":{"type":"string","enum":["celsius","fahrenheit"]}},"required":["location","format"]}}}]}
+```
 
-- **Base model:** any MLX-compatible instruct model
-- **LoRA rank (r):** 16
-- **LoRA alpha:** 32
-- **LoRA dropout:** 0.05
-- **Target layers:** attention only (`q_proj`, `k_proj`, `v_proj`, `o_proj`) to start
-- **Max sequence length:** 2048
-- **Gradient checkpointing:** true
-- **Mask prompt:** true
+### completions
 
-These defaults work as a starting point for most 7B to 8B instruct models.
+```json
+{"prompt":"What is the capital of France?","completion":"Paris."}
+```
 
-## 6. When to Expand Target Layers
+### text
 
-Start with attention layers. Expand to MLP layers (`gate_proj`, `up_proj`, `down_proj`) when:
+```json
+{"text":"This is an example for the model."}
+```
 
-- The model follows format but lacks domain-specific reasoning.
-- Accuracy plateaus even with more data.
-- You need the model to learn new facts or structured logic.
+### When to use each
 
-## 7. Learning Rate and Steps (MLX Guidance)
+**Documented behavior**
+- MLX-LM auto-detects format based on keys.
 
-- MLX QLoRA is stable with lower LRs compared to GPU stacks.
-- Start around `1e-5` to `2e-5` for 7B to 8B models; scale down for larger models.
-- Use short runs first (e.g., 200 to 500 iterations) and evaluate.
+**Heuristic guidance**
+- Use **chat** for instruction-following and structured outputs.
+- Use **completions** for stable prompt-response pairs.
+- Use **text** for raw continuation tasks.
+- Use **tools** when you want the model to learn tool schemas and calls.
 
-## 8. Evaluation: Look Beyond Loss
+### Chat-template pitfalls
 
-- Track **accuracy, recall, and precision** on a stable validation set.
-- For JSON tasks, track **valid JSON rate** (format regressions are common).
-- Monitor **class balance**: a good accuracy can hide bias toward one label.
+**Documented behavior**
+- Hugging Face chat templates are applied for `chat`, `tools`, and `completions` when using HF datasets.
 
-## 9. Common Failure Patterns (Quick Diagnosis)
+**Caveat**
+- If a model requires a specific chat template and you bypass it, role formatting can break. Validate with a short inference test first.
 
-- **Model ignores system message:** inconsistent system prompts in training data.
-- **Short or generic answers:** training data too short or repetitive.
-- **Bad JSON:** missing constraints or too much variability in assistant outputs.
-- **Overfitting:** training loss drops but validation loss rises.
+## Prompt Masking
 
-## 10. Example MLX-LM Config (Generic Template)
+**Documented behavior**
+- Default training computes loss for every token.
+- `--mask-prompt` is supported only for `chat` and `completions` datasets.
+- For `chat`, the final message is treated as the completion.
+
+## Starter Configurations by Hardware Tier
+
+**Heuristic guidance** (memory safety only)
+
+### 32 GB
+- Lower `max_seq_length` (1024 to 1536)
+- Smaller LoRA `rank` (8 to 16)
+- Fewer `num_layers` if needed (4 to 8)
+
+### 48 GB
+- `max_seq_length` 2048 is often feasible
+- LoRA `rank` 16 to 32 if memory allows
+
+### 64 GB+
+- `max_seq_length` 2048 to 4096 if model supports it
+- LoRA `rank` 32 if dataset is large and stable
+
+## Recommended First-Run Defaults
+
+**Documented behavior** (MLX-LM example config)
+- `fine_tune_type: lora`
+- `optimizer: adamw`
+
+**Heuristic guidance**
+- `batch_size: 1`
+- `grad_accumulation_steps: 4`
+- `iters: 200 to 500`
+- `max_seq_length: 1024 to 2048`
+- `grad_checkpoint: true` only if memory bound
+- `mask_prompt: true` only for `chat` or `completions`
+
+## Evaluation Protocol
+
+**Documented behavior**
+- `mlx_lm.lora --test` computes test-set perplexity.
+
+**Heuristic guidance**
+- For JSON outputs, track valid JSON rate and schema adherence.
+- Track task metrics (accuracy/F1/recall) on a fixed validation set.
+- Review a fixed failure set on every run.
+
+## Common Failure Modes
+
+**Heuristic guidance**
+- Schema drift (missing keys, wrong types)
+- Role confusion (assistant speaks as user)
+- Overfitting (train loss down, validation quality flat or worse)
+- Underfitting (both train and validation weak)
+
+## Checklist Before Launching Training
+
+**Documented behavior**
+- `train.jsonl` must exist for `--train`.
+- `valid.jsonl` enables validation loss.
+- `test.jsonl` is required for `--test`.
+
+**Heuristic guidance**
+- Verify the model loads in MLX-LM with a short inference test.
+- Record exact versions for reproducibility.
+- Confirm dataset format matches the intended task.
+
+## Minimal YAML Example (Illustrative)
 
 ```yaml
-model: <mlx-compatible-instruct-model>
+model: "mlx-community/Llama-3.2-1B-Instruct-bf16"
 train: true
 fine_tune_type: lora
 optimizer: adamw
-data: <path-to-mlx-chat-data>
-seed: 42
-num_layers: 8
-batch_size: 1
-iters: 500
+data: "mlx-community/WikiSQL"
+seed: 0
+num_layers: 16
+batch_size: 4
+iters: 1000
 val_batches: 25
-learning_rate: 1.0e-05
+learning_rate: 1e-5
 steps_per_report: 10
-steps_per_eval: 100
-grad_accumulation_steps: 4
-adapter_path: <path-to-save-adapter>
+steps_per_eval: 200
+grad_accumulation_steps: 1
+resume_adapter_file: null
+adapter_path: "adapters"
 save_every: 100
+test: false
+test_batches: 100
 max_seq_length: 2048
-grad_checkpoint: true
-mask_prompt: true
+grad_checkpoint: false
 lora_parameters:
-  keys:
-    - self_attn.q_proj
-    - self_attn.k_proj
-    - self_attn.v_proj
-    - self_attn.o_proj
-  rank: 16
-  scale: 32.0
-  dropout: 0.05
+  keys: ["self_attn.q_proj", "self_attn.v_proj"]
+  rank: 8
+  scale: 20.0
+  dropout: 0.0
 ```
 
-## 11. Decision Guide (Use This Before You Train)
+## Safer Memory-Constrained YAML Example (Illustrative)
 
-Ask yourself:
+```yaml
+model: "mlx-community/Llama-3.2-1B-Instruct-bf16"
+train: true
+fine_tune_type: lora
+optimizer: adamw
+data: "mlx-community/WikiSQL"
+seed: 0
+num_layers: 4
+batch_size: 1
+iters: 600
+val_batches: 10
+learning_rate: 1e-5
+steps_per_report: 20
+steps_per_eval: 200
+grad_accumulation_steps: 4
+resume_adapter_file: null
+adapter_path: "adapters"
+save_every: 200
+test: false
+test_batches: 100
+max_seq_length: 1024
+grad_checkpoint: true
+lora_parameters:
+  keys: ["self_attn.q_proj", "self_attn.v_proj"]
+  rank: 8
+  scale: 20.0
+  dropout: 0.0
+```
 
-- Is my dataset clean, consistent, and aligned with the output I want?
-- Do I have a small evaluation set to validate gains?
-- Am I optimizing for accuracy, format fidelity, or calibration?
+## Do Not Assume
 
-If the answer is "no" to any of these, fix data first.
+- That Qwen3 is supported for LoRA in your `mlx-lm` version.
+- That chat format is always the correct dataset format.
+- That `mask_prompt` applies to all dataset types.
+- That a single learning rate works across datasets.
+- That MoE target modules match dense model targets.
 
-## 12. Examples (Use This Structure)
+## What to Change First When You Run Out of Memory
 
-**Example A: Domain classification with JSON output**
-
-- Task: classify support tickets into `billing`, `tech`, or `account`.
-- System: "Return JSON only: {\"label\": \"\", \"confidence\": 0.0, \"rationale\": \"\"}."
-- User: raw ticket text.
-- Assistant: valid JSON with one of the labels.
-
-**Example B: Style transfer**
-
-- Task: rewrite a paragraph into legal tone.
-- System: "Rewrite in formal legal style, preserve meaning."
-- User: informal paragraph.
-- Assistant: formal rewrite.
-
-**Example C: Extraction**
-
-- Task: extract key fields from a document.
-- System: "Return JSON with fields: name, date, amount."
-- User: document text.
-- Assistant: JSON with extracted fields (empty string if missing).
+**Documented behavior** (MLX-LM Memory Issues section)
+1. Use QLoRA (quantized model)
+2. Reduce `batch_size`
+3. Reduce `num_layers`
+4. Shorten examples or reduce `max_seq_length`
+5. Enable `grad_checkpoint`
